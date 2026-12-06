@@ -198,6 +198,35 @@ func TestIncrement(t *testing.T) {
 			t.Errorf("got %q, want %q", got, "a3.txt")
 		}
 	})
+
+	tests := []struct {
+		name  string
+		index string
+		ext   bool
+		in    string
+		want  string
+	}{
+		{name: "end keeps extension", index: ops.ToLast, ext: true, in: "photo.jpg", want: "photo_7.jpg"},
+		{name: "end without preserving extension", index: ops.ToLast, ext: false, in: "photo.jpg", want: "photo.jpg_7"},
+		{name: "empty position means the end", index: "", ext: true, in: "photo.jpg", want: "photo_7.jpg"},
+		{name: "at the beginning", index: "0", ext: true, in: "photo.jpg", want: "_7photo.jpg"},
+		{name: "in the middle", index: "2", ext: true, in: "photo.jpg", want: "ph_7oto.jpg"},
+		{name: "beyond the stem stops before the extension", index: "99", ext: true, in: "photo.jpg", want: "photo_7.jpg"},
+		{name: "beyond the name without preserving extension", index: "99", ext: false, in: "photo.jpg", want: "photo.jpg_7"},
+		{name: "negative position is clamped", index: "-3", ext: true, in: "photo.jpg", want: "_7photo.jpg"},
+		{name: "only the last extension is preserved", index: ops.ToLast, ext: true, in: "a.tar.gz", want: "a.tar_7.gz"},
+		{name: "no extension", index: ops.ToLast, ext: true, in: "README", want: "README_7"},
+		{name: "counts characters not bytes", index: "2", ext: true, in: "héllo.txt", want: "hé_7llo.txt"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := ops.DefaultConfig(ops.KindIncrement)
+			cfg.Prefix, cfg.Start, cfg.Index, cfg.PreserveExt = "_", "7", tt.index, tt.ext
+			if got := apply(t, cfg, tt.in, 0); got != tt.want {
+				t.Errorf("Apply(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
 }
 
 func TestCase(t *testing.T) {
@@ -301,6 +330,11 @@ func TestNewRejectsBadInput(t *testing.T) {
 			want: "incremental step",
 		},
 		{
+			name: "counter position is not a number",
+			cfg:  ops.Config{Kind: ops.KindIncrement, Index: "middle"},
+			want: "counter position",
+		},
+		{
 			name: "truncate index is not a number",
 			cfg:  ops.Config{Kind: ops.KindTruncate, First: "x"},
 			want: "first character index",
@@ -387,7 +421,7 @@ func TestDefaultConfig(t *testing.T) {
 		kind ops.Kind
 		want ops.Config
 	}{
-		{kind: ops.KindIncrement, want: ops.Config{Kind: ops.KindIncrement, Start: "0", Step: "1", FromStart: true, PreserveExt: true}},
+		{kind: ops.KindIncrement, want: ops.Config{Kind: ops.KindIncrement, Index: ops.ToLast, Start: "0", Step: "1", FromStart: true, PreserveExt: true}},
 		{kind: ops.KindTruncate, want: ops.Config{Kind: ops.KindTruncate, First: "0", Last: "0", FromStart: true, PreserveExt: true}},
 		{kind: ops.KindInsert, want: ops.Config{Kind: ops.KindInsert, Index: "0", FromStart: true, PreserveExt: true}},
 	}

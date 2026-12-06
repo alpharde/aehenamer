@@ -50,7 +50,7 @@ type Config struct {
 	Replacement string // Replace: the text to put in its place.
 	Limit       string // Replace: max number of matches, empty or 0 for all.
 	Text        string // Insert: the text to insert.
-	Index       string // Insert: character position, or ToLast for the end.
+	Index       string // Insert, Increment: character position, or ToLast for the end.
 	Prefix      string // Increment: text placed before the counter.
 	Start       string // Increment: first counter value.
 	Step        string // Increment: counter increment per file.
@@ -72,6 +72,7 @@ func DefaultConfig(kind Kind) Config {
 	case KindInsert:
 		cfg.Index = "0"
 	case KindIncrement:
+		cfg.Index = ToLast
 		cfg.Start = "0"
 		cfg.Step = "1"
 	case KindTruncate:
@@ -287,16 +288,7 @@ func newInsert(cfg Config) (Operation, error) {
 func (o *insertOp) Config() Config { return o.cfg }
 
 func (o *insertOp) Apply(name string, _ int) string {
-	stem, ext := splitExt(name, o.cfg.PreserveExt)
-	r := []rune(stem)
-	at := o.at
-	if o.toLast || at > len(r) {
-		at = len(r)
-	}
-	if at < 0 {
-		at = 0
-	}
-	return string(r[:at]) + o.cfg.Text + string(r[at:]) + ext
+	return insertAt(name, o.cfg.Text, o.at, o.toLast, o.cfg.PreserveExt)
 }
 
 func (o *insertOp) Summary() string {
@@ -307,12 +299,30 @@ func (o *insertOp) Summary() string {
 	return fmt.Sprintf("Insert %q at %s", o.cfg.Text, where) + flagSuffix(nil, o.cfg.PreserveExt)
 }
 
-// incrementOp implements [KindIncrement]. The counter is appended to the name,
-// preceded by the configured prefix.
+// insertAt inserts text into name at character position at, or at the end
+// when toLast is set. Positions outside the name are clamped. When preserve is
+// set the extension is left out of the positions and kept as the suffix.
+func insertAt(name, text string, at int, toLast, preserve bool) string {
+	stem, ext := splitExt(name, preserve)
+	r := []rune(stem)
+	if toLast || at > len(r) {
+		at = len(r)
+	}
+	if at < 0 {
+		at = 0
+	}
+	return string(r[:at]) + text + string(r[at:]) + ext
+}
+
+// incrementOp implements [KindIncrement]. The counter, preceded by the
+// configured prefix, is inserted at the configured position. An empty
+// position puts it at the end of the name.
 type incrementOp struct {
-	cfg   Config
-	start int
-	step  int
+	cfg    Config
+	start  int
+	step   int
+	at     int
+	toLast bool
 }
 
 func newIncrement(cfg Config) (Operation, error) {
@@ -324,18 +334,29 @@ func newIncrement(cfg Config) (Operation, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &incrementOp{cfg: cfg, start: start, step: step}, nil
+	at, toLast, err := parseIndex("counter position", cfg.Index, 0)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(cfg.Index) == "" {
+		toLast = true
+	}
+	return &incrementOp{cfg: cfg, start: start, step: step, at: at, toLast: toLast}, nil
 }
 
 func (o *incrementOp) Config() Config { return o.cfg }
 
 func (o *incrementOp) Apply(name string, index int) string {
-	stem, ext := splitExt(name, o.cfg.PreserveExt)
-	return stem + o.cfg.Prefix + strconv.Itoa(o.start+index*o.step) + ext
+	counter := o.cfg.Prefix + strconv.Itoa(o.start+index*o.step)
+	return insertAt(name, counter, o.at, o.toLast, o.cfg.PreserveExt)
 }
 
 func (o *incrementOp) Summary() string {
-	return fmt.Sprintf("Append %q + counter from %d step %d", o.cfg.Prefix, o.start, o.step) +
+	where := strconv.Itoa(o.at)
+	if o.toLast {
+		where = "the end"
+	}
+	return fmt.Sprintf("Insert %q + counter from %d step %d at %s", o.cfg.Prefix, o.start, o.step, where) +
 		flagSuffix(nil, o.cfg.PreserveExt)
 }
 

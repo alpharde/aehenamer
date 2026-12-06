@@ -85,6 +85,7 @@ func (a *App) openOperationDialog(ctx context.Context, kind ops.Kind, cfg ops.Co
 		text("Prefix", cfg.Prefix, func(v string) { cfg.Prefix = v })
 		number("Number to start", cfg.Start, acceptInt, func(v string) { cfg.Start = v })
 		number("Incremental step", cfg.Step, acceptInt, func(v string) { cfg.Step = v })
+		number("Position ("+ops.ToLast+")", cfg.Index, acceptIndex, func(v string) { cfg.Index = v })
 		check("Preserve extension", cfg.PreserveExt, func(v bool) { cfg.PreserveExt = v })
 
 	case ops.KindLower, ops.KindUpper:
